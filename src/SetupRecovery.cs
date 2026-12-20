@@ -9,7 +9,7 @@ internal static class SetupRecovery
 {
     internal sealed record Result(bool Changed, string? BackupId);
     internal sealed class Refusal(string reason) : IOException(reason);
-    private sealed record Candidate(string Directory, string Access, DateTime Created, bool Flagged);
+    internal sealed record Candidate(string Directory, string Access, DateTime Created, bool Flagged);
 
     private static void Require(bool ok, string reason)
     {
@@ -43,6 +43,15 @@ internal static class SetupRecovery
         Recovery.CheckPath(codex);
         Require(PermissionReview.Inspect(home).Length == 0 && PermissionReview.Inspect(codex).Length == 0,
             "A parent outside Skydive needs review. Profile and .codex permissions must remain untouched.");
+        return LocateEmptyAccount(home, me);
+    }
+
+    // Both setup modes require exactly one empty account. Their parent ACL checks differ.
+    internal static Candidate LocateEmptyAccount(string home, SecurityIdentifier me)
+    {
+        string codex = Path.Combine(home, ".codex");
+        Recovery.CheckPath(home);
+        Recovery.CheckPath(codex);
         string tree = Path.Combine(codex, "skydive");
         CheckDirectory(tree, me);
         string tasks = OnlyChild(tree);

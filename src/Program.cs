@@ -36,9 +36,9 @@ internal static class Program
 
     private static int Start(string[] args, bool interactive)
     {
-        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--wait" or "--repair" or "--prepare" or "--help")))
+        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--wait" or "--repair" or "--prepare" or "--protect-empty" or "--help")))
         {
-            Console.Error.WriteLine("Use --check, --wait, --repair, --prepare or --help.");
+            Console.Error.WriteLine("Use --check, --wait, --repair, --prepare, --protect-empty or --help.");
             return 2;
         }
         Console.WriteLine("Skydive storage recovery for Windows  |  Independent local utility");
@@ -48,6 +48,7 @@ internal static class Program
             Console.WriteLine("--wait    Watch for three stable single-link checks over about 30 seconds. Read only.");
             Console.WriteLine("--repair  Back up a closed, multiply linked store and give the main file its own copy.");
             Console.WriteLine("--prepare  Preserve a flagged empty account folder and prepare a private one for startup.");
+            Console.WriteLine("--protect-empty  Restrict an eligible empty folder to its owner and SYSTEM. Changes its permissions.");
             Console.WriteLine("Close Skydive and all sync software first. Run as the ordinary Windows account.");
             return 0;
         }
@@ -65,10 +66,22 @@ internal static class Program
         string tasks = Path.Combine(home, ".codex", "skydive", "tasks");
         var review = StorageReview.Scan(home, configuredHome);
         foreach (string line in review.Messages) Console.WriteLine(line);
-        if (args is ["--prepare"])
+        bool inherited = args is ["--protect-empty"];
+        if (inherited || args is ["--prepare"])
         {
-            if (review.CustomHome || review.Store != null)
-                throw new StopCheck("Setup preparation requires an empty account folder in the default profile.");
+            if (review.CustomHome || review.PermissionReadFailed || !review.EmptyAccount)
+                throw new StopCheck("Setup requires one verified empty account folder in the default profile.");
+            if (inherited)
+            {
+                var eligibility = InheritedSetup.Assess(home);
+                if (eligibility == InheritedSetup.Eligibility.AlreadyPrivate)
+                {
+                    Console.WriteLine("The empty account folder is already private. No changes made.");
+                    return 0;
+                }
+                if (eligibility != InheritedSetup.Eligibility.Eligible)
+                    throw new StopCheck("The inherited access pattern could not be verified. No changes made.");
+            }
             CheckIdle();
             using var identity = WindowsIdentity.GetCurrent();
             if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
@@ -78,6 +91,18 @@ internal static class Program
             if (!backup.Exists) backup.Create(PrivateDirectory(identity.User!));
             try
             {
+                if (inherited)
+                {
+                    var protection = InheritedSetup.Protect(home, backup.FullName, CheckIdle);
+                    if (protection.Changed)
+                    {
+                        Console.WriteLine($@"Protected only the empty account folder. Private access backup in %LOCALAPPDATA%\Skydive-Recovery\{protection.BackupId}\original-access.bin.");
+                        Console.WriteLine("Only the owner and SYSTEM retain access on this folder. Keep the permission backup private.");
+                    }
+                    else Console.WriteLine("The account folder is already private.");
+                    Console.WriteLine("Parent permissions remain unchanged. Open Skydive, then run --check to confirm database creation.");
+                    return 0;
+                }
                 var result = SetupRecovery.Prepare(home, backup.FullName, CheckIdle);
                 if (result.Changed)
                     Console.WriteLine($@"Old empty folder preserved in %LOCALAPPDATA%\Skydive-Recovery\{result.BackupId}\original.");
@@ -89,10 +114,25 @@ internal static class Program
         }
         if (review.Store == null)
         {
+            if (!review.CustomHome && !review.PermissionReadFailed)
+            {
+                if (review.MissingAccount)
+                    Console.WriteLine("No account folder to prepare. Confirm setup and the profile location. Do not invent a folder name.");
+                else if (review.EmptyAccount && !review.AccountWarning)
+                    Console.WriteLine("No matching permission issue on the empty account folder. Let Skydive initialise it. If it stays empty, check app version and profile selection.");
+                else if (review.EmptyAccount && review.OuterWarning && InheritedSetup.Matches(home))
+                    Console.WriteLine("Inherited Full Control reaches the empty account folder. Review --protect-empty before use. It changes access on that folder only.");
+                else if (review.EmptyAccount && review.OuterWarning)
+                    Console.WriteLine("The profile needs manual review. Neither setup command should be used for this layout.");
+                else if (review.EmptyAccount)
+                    Console.WriteLine("Review --prepare for this empty folder after a failed launch.");
+            }
             Console.WriteLine("Check incomplete. No database was created or changed.");
             return 2;
         }
         string store = review.Store;
+        if (review.OuterWarning && !review.AccountWarning && !review.PermissionReadFailed)
+            Console.WriteLine("The database exists and the account folder has no matching grants. Ancestor warnings alone do not prove that loading failed.");
         string db = Path.Combine(store, "primary.sqlite3");
         var original = LinkWatch.Inspect(db);
         uint links = original.Links;

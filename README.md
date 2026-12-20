@@ -1,8 +1,8 @@
 # Skydive storage recovery for Windows
 
-Diagnose **“Couldn’t load saved tasks”** in Skydive on Windows. The read-only check looks for unusual folder permissions, incomplete setup, redirected folders and extra NTFS hard links. Two separate offline commands handle an empty account folder during setup and a closed database with extra hard links.
+Diagnose **“Couldn’t load saved tasks”** in Skydive on Windows. The read-only check looks for unusual folder permissions, incomplete setup, redirected folders and extra NTFS hard links. [The #69355 test and related reports](RELATED-ISSUES.md) explain which symptoms were reproduced.
 
-Independent community project. It does not modify Skydive, change safety settings, edit tasks, stop processes or send telemetry. It cannot fix every error with this message.
+Independent community project. It does not patch the installed app, change safety settings, edit tasks, stop processes or send telemetry. Two optional setup commands can change access to an **empty** account folder. Start with the read-only check.
 
 ## Start with the read-only check
 
@@ -16,6 +16,7 @@ dotnet run --project src -c Release -- --check
 | --- | --- |
 | No warnings and one link per file | Leave the history in place. The checked conditions do not explain the error. |
 | Extra Delete Child or Full Control grant | Note the folder and whether the rule is explicit or inherited. Ask an administrator to review the rule if the problem persists. Avoid resetting permissions. |
+| Inherited Full Control reaches the empty account folder | Review the [narrow inherited-access option](#inherited-full-control-on-an-empty-account-folder) if setup has already failed. |
 | Missing setup folder or missing primary database | Confirm the active Windows profile and check whether setup has completed. Do not create an empty database or discard existing files. |
 | Redirected path or a nondefault `CODEX_HOME` | Verify which folder the desktop app actually uses. The tool will not repair an alternate location. |
 | Extra links | Quit file sync, let it finish shutting down, and check again. If the counts fall to one, try Retry in Skydive. |
@@ -37,6 +38,10 @@ Permission checks look for Allow rules applying to the directory itself. They ig
 
 Try a normal launch first. A missing database by itself can be normal before initialisation. When there are no other restrictions, Skydive can create the database itself.
 
+**If you previously had saved tasks and they disappeared, stop.** Confirm the active profile and preserve your backups. Initialising a new empty store cannot recover deleted history. Keep any SQLite companion files intact.
+
+### Empty account folder with a local permission warning
+
 Only consider this option if initialisation has failed and the **empty account folder** has an extra Modify, Delete Child or Full Control grant. Quit Skydive and all sync clients first. Keep other writers stopped, use a normal Windows account and keep a separate backup. Do not use it on a managed machine without reviewing the intended permissions with your administrator.
 
 ```powershell
@@ -46,6 +51,24 @@ dotnet run --project src -c Release -- --prepare
 The command preserves the old empty directory under `%LOCALAPPDATA%\Skydive-Recovery\<id>\original` and installs an empty private directory for the current user and SYSTEM. It does not modify the parent permission rules or move canvas metadata. Inherited permissions on the preserved directory can reflect its new parent. If the account folder is already suitable, it is left alone. A populated account folder, companion file, redirected path, ambiguous store or flagged profile-level grant stops preparation.
 
 Two directory moves are required. If interrupted, leave the old and new directories in place for inspection. The tool tries to restore the original only if the normal location is still absent. It never overwrites a folder another process created. After successful preparation open Skydive to finish setup and run `--check` again. An ancestor warning can remain even when startup succeeds.
+
+### Inherited Full Control on an empty account folder
+
+This is a separate, experimental **permission change** for one variant of [#69355](https://github.com/openai/codex/issues/69355). Use it only when `--check` identifies the inherited pattern and the additional accounts are not meant to access Skydive storage. On managed or shared PCs, ask the administrator to review the intended access first. Quit Skydive and all sync clients, keep other writers closed and use your ordinary Windows login.
+
+```powershell
+dotnet run --project src -c Release -- --protect-empty
+```
+
+The command requires one existing, empty account directory and matching additional Full Control grants inherited from the Windows profile. It checks ownership and the access rules along the path. The current user and SYSTEM must already have inheritable Full Control. A populated directory, a redirection, a Deny rule, an ambiguous profile, explicit account-folder grants or unrelated permissions in the account folder cause a refusal.
+
+The tool saves and verifies a local copy of the original Windows access descriptor, then turns off permission inheritance **only on the empty account directory**. It keeps Full Control for the owner and SYSTEM only. This removes inherited access for all other identities there, including an inherited Administrators entry if present. The parent folders, canvas metadata and Windows profile permissions stay unchanged. Parent permissions may still affect the ability to rename or replace folders. This command does not secure the whole profile.
+
+The backup at `%LOCALAPPDATA%\Skydive-Recovery\<id>\original-access.bin` contains local security identifiers. Keep it private. It is a permission record, not a database backup. If verification fails, keep Skydive closed and have the record reviewed before changing anything. This utility does not automatically regrant access.
+
+After success, open Skydive and try a harmless typed request. Then run `--check` again. It may still report the parent grants. Check whether the database now exists and the account-folder warning has cleared. If there is no account directory at all, do not guess an account ID, create a blank database or copy one from another profile.
+
+## Existing database with extra links
 
 A hard link is another name for the same underlying file. The link count alone cannot identify who created it. If you don't recognise why there is another name, leave the file alone. Separating an intentional link means the other name will no longer follow new writes. **Other names may still expose the old private history.**
 
@@ -81,7 +104,7 @@ If interrupted, preserve the original folder and the entire backup folder. An un
 - Checks file identity, permissions and hard-link counts. Copies the closed primary file twice into a private directory with separate file IDs. Compares SHA-256 digests and runs SQLite integrity, foreign key and schema checks on the isolated backup using Windows SQLite.
 - Rechecks all three files with exclusive handles immediately before replacement. Uses one same-volume Windows rename with replacement and write-through. Checks the new file and backup again. There is a small interval between releasing the file handles and the rename. This is why all writers must stay closed.
 - Does not interpret task contents or decrypt any data. Free space for two full copies is needed. No third-party NuGet packages are required.
-- For `--check`, exit 0 means no reported findings, 1 means review the findings and 2 means incomplete. For `--wait`, 0 means stable single links and 1 means no stable result. For `--repair`, 0 means no repair needed or a verified repair, and 1 means other warnings remain. For `--prepare`, 0 means the folder was prepared or left unchanged without a warning on the account folder. Skydive itself must still initialise the database. Refusals return 2. With no arguments in an interactive console, hard-link repair requires typing `REPAIR`.
+- For `--check`, exit 0 means no reported findings, 1 means review the findings and 2 means incomplete. For `--wait`, 0 means stable single links and 1 means no stable result. For `--repair`, 0 means no repair needed or a verified repair, and 1 means other warnings remain. For `--prepare` or `--protect-empty`, 0 means the folder was prepared or left unchanged without a warning on the account folder. Skydive itself must still initialise the database. Refusals return 2. With no arguments in an interactive console, hard-link repair requires typing `REPAIR`.
 
 ## Reproduce and test
 
@@ -89,6 +112,7 @@ If interrupted, preserve the original folder and the entire backup folder. An un
 dotnet run --project tests -c Release -- --repro
 dotnet run --project tests -c Release -- --cases
 dotnet run --project tests -c Release -- --setup
+dotnet run --project tests -c Release -- --69355
 dotnet run --project tests -c Release
 dotnet publish src/Recovery.csproj -c Release --self-contained false -o out
 ```

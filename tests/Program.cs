@@ -12,7 +12,19 @@ internal static partial class Tests
 
     private static int Main(string[] args)
     {
-        if (args.Length > 0 && args is not (["--repro"] or ["--cases"] or ["--setup"])) return 2;
+        if (args is ["--stage-69355"])
+        {
+            Test("prepare a disposable test directory for a manual startup check", 1,
+                f => TestInheritedCommand(f, export: true));
+            return failed == 0 ? 0 : 1;
+        }
+        if (args.Length > 0 && args is not (["--repro"] or ["--cases"] or ["--setup"] or ["--69355"])) return 2;
+        if (args is ["--69355"])
+        {
+            TestMissingStore();
+            Console.WriteLine($"{passed} passed, {failed} failed");
+            return failed == 0 ? 0 : 1;
+        }
         if (args is ["--setup"])
         {
             TestSetupCases();
@@ -34,6 +46,7 @@ internal static partial class Tests
         TestStorageReview();
         TestReportedCases(false);
         TestSetupCases();
+        TestMissingStore();
         Test("discovery accepts only one unambiguous profile", 1, f =>
         {
             var profile = Path.Combine(f.Backups, "com.openai.skydive." + new string('a', 64));

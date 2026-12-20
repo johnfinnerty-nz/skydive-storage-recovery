@@ -3,6 +3,7 @@ obj/
 out/
 local-build/
 *.sqlite*
+original-access.bin
 *.db
 *.exe
 *.dll

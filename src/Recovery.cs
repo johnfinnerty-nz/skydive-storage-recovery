@@ -43,7 +43,7 @@ internal static class Recovery
         }
     }
 
-    private static void RequirePrivate(FileSystemSecurity acl)
+    internal static void RequirePrivate(FileSystemSecurity acl)
     {
         using var user = WindowsIdentity.GetCurrent();
         var me = user.User;

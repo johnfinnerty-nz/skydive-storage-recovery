@@ -14,6 +14,11 @@ internal sealed class StorageReview
     internal bool Incomplete { get; private set; }
     internal bool HasWarnings => permissionWarning || CustomHome;
     internal bool CustomHome { get; private set; }
+    internal bool MissingAccount { get; private set; }
+    internal bool EmptyAccount { get; private set; }
+    internal bool AccountWarning { get; private set; }
+    internal bool OuterWarning { get; private set; }
+    internal bool PermissionReadFailed { get; private set; }
     internal IReadOnlyList<string> Messages => messages;
 
     private StorageReview(Func<string, bool, string[]>? permissions) => this.permissions = permissions;
@@ -31,8 +36,8 @@ internal sealed class StorageReview
         }
         result.Trace(() =>
         {
-            if (!result.DirectoryReady(home, "Windows profile")) return;
-            if (!result.DirectoryReady(codex, ".codex")) return;
+            if (!result.DirectoryReady(home, "Windows profile", outer: true)) return;
+            if (!result.DirectoryReady(codex, ".codex", outer: true)) return;
             string app = Path.Combine(codex, "skydive");
             if (!result.DirectoryReady(app, "Skydive folder")) return;
             result.ScanTasks(Path.Combine(app, "tasks"));
@@ -93,7 +98,7 @@ internal sealed class StorageReview
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private bool DirectoryReady(string path, string label, bool accountFolder = false)
+    private bool DirectoryReady(string path, string label, bool accountFolder = false, bool outer = false)
     {
         step = label;
         var flags = Attributes(path);
@@ -112,11 +117,14 @@ internal sealed class StorageReview
             foreach (string notice in findings)
             {
                 permissionWarning = true;
+                AccountWarning |= accountFolder;
+                OuterWarning |= outer;
                 messages.Add($"Review: {label}. {notice}");
             }
         }
         catch (Exception e) when (ReadError(e))
         {
+            PermissionReadFailed = true;
             Stop($"Could not read permissions on {label}. Permission review is incomplete.");
         }
         return true;
@@ -169,12 +177,20 @@ internal sealed class StorageReview
 
     private void MissingDatabase(string profile, string? store)
     {
+        MissingAccount = store == null;
         Stop(store == null
             ? "Skydive profile exists but no account folder was found. Task storage may not be initialised."
             : "Account folder exists but primary.sqlite3 is missing. Task storage may not be initialised.");
-        if (store != null && Directory.EnumerateFileSystemEntries(store).Any(p =>
-                Path.GetFileName(p).ToLowerInvariant() is "primary.sqlite3-shm" or "primary.sqlite3-wal" or "primary.sqlite3-journal"))
-            messages.Add("SQLite companion files remain without the primary. Preserve the entire folder.");
+        if (store != null)
+        {
+            var files = Directory.EnumerateFileSystemEntries(store);
+            if (files.Any(p => Path.GetFileName(p).ToLowerInvariant() is
+                "primary.sqlite3-shm" or "primary.sqlite3-wal" or "primary.sqlite3-journal"))
+                messages.Add("SQLite companion files remain without the primary. Preserve the entire folder.");
+            else if (files.Any())
+                messages.Add("There are other entries in the account folder. Preserve the entire folder.");
+            else EmptyAccount = true;
+        }
         step = "canvas metadata";
         string canvas = Path.Combine(profile, "Canvases");
         var dir = Attributes(canvas);
