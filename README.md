@@ -31,6 +31,8 @@ dotnet run --project src -c Release -- --wait
 
 It checks the main file and any SQLite companion files every half second for roughly 30 seconds at most. Three consecutive samples with the same files and one link apiece mean you can try **Retry** in Skydive. A change to the main file's identity or the selected store stops the check. The watcher never replaces a file or starts Skydive. A clear result describes the files at that moment and cannot guarantee that the app will load.
 
+In a [live Google Drive test](EVIDENCE.md#live-google-drive-test), the extra link persisted for about 37 seconds until Drive shut down. If the watcher times out while sync is still shutting down, let it finish and run the check again before considering repair.
+
 ## Optional offline repair
 
 Only use this when the main database still has multiple links, you understand their origin, and you want an independent copy at the original path. Keep your own backup. Quit Skydive and all sync and backup clients first. Leave them closed throughout the operation. Use your normal account without elevation.

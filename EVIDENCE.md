@@ -14,6 +14,22 @@ The two-link failures occurred before the normal SQLite companion files appeared
 
 An end-to-end test with the recovery executable detected a deliberately linked copy in the normal storage location, made a byte-identical independent backup, replaced the primary file, and made no changes on a second run. The installed app reopened with its saved task and history records intact. Later refinements to final locking, backup verification and companion reporting were tested separately with disposable fixtures and isolated copies. No user files or application binaries are part of this repository.
 
+## Live Google Drive test
+
+With Google Drive for desktop 135.0.1.0 initially closed, a local observer counted NTFS file names before, during and after sync. Three synthetic SQLite databases were copied to an existing synced folder. Three byte-identical controls stayed outside sync. Skydive remained open throughout this experiment.
+
+| Files observed | Before staging | During sync | After quitting Drive |
+| --- | ---: | ---: | ---: |
+| Skydive primary database | 1 | 2 | 1 |
+| SQLite write-ahead log | 1 | 2 | 1 |
+| SQLite shared memory | 1 | 2 | 1 |
+| Three synced samples, each | 1 | 2 | 1 |
+| Three unsynced controls, each | 1 | 1 | 1 |
+
+For each of the six affected files, the extra name was under `.tmp.driveupload` and matched the volume and file ID of the corresponding original. No test link was manually added to any monitored file. All nine files kept their identities. The main database had a second link for approximately 37 seconds, until Drive shut down. This duration reflects when we quit Drive, not a fixed timeout. The three samples matched their controls byte for byte and passed SQLite integrity checks after the test.
+
+This test established that active sync can produce the condition seen in the separate launch test. It did not test a fresh Skydive launch during sync. The observer and the live profile are not part of the synthetic test suite.
+
 ## Synthetic control
 
 Run `dotnet run --project tests -c Release -- --repro` on Windows. The first three observations use the **same file ID**. Only the number of file names varies. After adding another link again, offline recovery creates a different single-link file.
@@ -30,6 +46,6 @@ The database is synthetic. The test reads only the canonical database path with 
 
 ## Interpretation
 
-An extra hard link was sufficient to reproduce this failure on the tested machine. The controlled test did not require a particular prompt, a cloud service outage or a running sync client. Earlier observations included temporary names in a sync staging folder. That association alone does not establish which process created the links at the moment of the original failures.
+An extra hard link was sufficient to reproduce this failure on the tested machine. The controlled test did not require a particular prompt, a cloud service outage or a running sync client. The live test makes Drive a plausible explanation for the original incidents, although no observer was running at the instant of either original failure.
 
 These findings do not establish that every saved-task error has the same cause, that a single-link file is safe in every other respect, or that the application should weaken any file checks. The synthetic test does not run the private loader. The utility leaves the installed application's checks intact.
