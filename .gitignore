@@ -1,0 +1,12 @@
+bin/
+obj/
+out/
+*.sqlite*
+*.db
+*.exe
+*.dll
+*.zip
+*.pdb
+*.log
+*.user
+.vs/
