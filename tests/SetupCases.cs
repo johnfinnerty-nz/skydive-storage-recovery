@@ -35,8 +35,10 @@ internal static partial class Tests
             new DirectoryInfo(backup).Create(normal);
             new DirectoryInfo(codex).Create(unsafeParent ? other : normal);
             new DirectoryInfo(tree).Create(other);
-            Directory.CreateDirectory(Path.Combine(tree, account));
-            Directory.CreateDirectory(Path.Combine(tree, profile, "Canvases"));
+            f.CreateOwnedChild(Path.Combine(tree, "tasks"));
+            f.CreateOwnedChild(Path.Combine(tree, profile));
+            f.CreateOwnedChild(Path.Combine(tree, account));
+            f.CreateOwnedChild(Path.Combine(tree, profile, "Canvases"));
             File.WriteAllText(Path.Combine(tree, marker), """{"version":1,"windows":[]}""");
             return (home, tree, backup);
         }

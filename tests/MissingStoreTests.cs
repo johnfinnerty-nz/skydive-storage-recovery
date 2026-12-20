@@ -32,9 +32,10 @@ internal static partial class Tests
                     InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit,
                     PropagationFlags.None, AccessControlType.Allow));
             new DirectoryInfo(Home).Create(personal);
-            Directory.CreateDirectory(Path.GetDirectoryName(Marker)!);
+            foreach (string directory in new[] { Codex, Tree, Tasks, Profile, Path.GetDirectoryName(Marker)! })
+                f.CreateOwnedChild(directory);
             File.WriteAllText(Marker, """{"version":1,"windows":[]}""");
-            if (account) Directory.CreateDirectory(Leaf);
+            if (account) f.CreateOwnedChild(Leaf);
         }
 
         public static string Access(string path) => new DirectoryInfo(path).GetAccessControl()

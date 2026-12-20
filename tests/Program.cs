@@ -493,6 +493,31 @@ internal static partial class Tests
             Backups = Path.Combine(root, "backups");
         }
 
+        // Elevated Windows runners can default to a group owner. Model an ordinary
+        // user's directories while retaining real inherited rules from the fixture.
+        public void CreateOwnedChild(string path)
+        {
+            var folder = new DirectoryInfo(path);
+            Check(folder.FullName.StartsWith(Backups + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            Check(folder.Parent is { Exists: true } && !folder.Exists);
+            Recovery.CheckPath(folder.Parent!.FullName);
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User!;
+            folder.Create();
+            Recovery.CheckPath(folder.FullName);
+            const AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner;
+            var security = folder.GetAccessControl(sections);
+            var rules = security.GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+            if (!user.Equals(security.GetOwner(typeof(SecurityIdentifier))))
+            {
+                security.SetOwner(user);
+                folder.SetAccessControl(security);
+            }
+            var actual = folder.GetAccessControl(sections);
+            Check(user.Equals(actual.GetOwner(typeof(SecurityIdentifier))));
+            Check(rules == actual.GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+        }
+
         public void Initialize(int links)
         {
             using var identity = WindowsIdentity.GetCurrent();
