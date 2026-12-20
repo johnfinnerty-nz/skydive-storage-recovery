@@ -43,7 +43,7 @@ internal static class InheritedSetup
         }
     }
 
-    private static DirectorySecurity Read(SafeFileHandle handle)
+    internal static DirectorySecurity ReadValidated(SafeFileHandle handle)
     {
         byte[] bytes = NativeFiles.ReadOwnerAndAccess(handle);
         var acl = new DirectorySecurity();
@@ -127,7 +127,7 @@ internal static class InheritedSetup
         {
             foreach (string path in dirs)
                 handles.Add(NativeFiles.HoldDirectory(path, backupRoot != null && path == leaf));
-            var acls = handles.Select(Read).ToArray();
+            var acls = handles.Select(ReadValidated).ToArray();
             if (!candidate.Flagged)
             {
                 Recovery.RequirePrivate(acls[^1]);
@@ -168,7 +168,7 @@ internal static class InheritedSetup
             saved.ReadExactly(bytes);
             Require(bytes.SequenceEqual(original), "The access backup changed during inspection.");
             for (int i = 0; i < handles.Count; i++)
-                Require(Describe(Read(handles[i])) == Describe(acls[i]),
+                Require(Describe(ReadValidated(handles[i])) == Describe(acls[i]),
                     "Permissions changed during inspection.");
             checkIdle();
             Require(SetupRecovery.LocateEmptyAccount(home, user) == candidate, "Account changed during inspection.");
@@ -176,16 +176,14 @@ internal static class InheritedSetup
             try
             {
                 new HandleAccess(handles[^1]).SetAccess(privateAcl);
-                var updated = Read(handles[^1]);
+                var updated = ReadValidated(handles[^1]);
                 // Windows can retain auto-inheritance bookkeeping on a protected ACL.
                 // Compare principals and actual rights rather than the serialized flags.
                 Recovery.RequirePrivate(updated);
-                Require(updated.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
-                    .All(rule => rule.InheritanceFlags == Children), "Expected inheritable private access.");
                 Recovery.PrivateDirectory(leaf);
                 Require(!Directory.EnumerateFileSystemEntries(leaf).Any(), "Concurrent change.");
                 for (int i = 0; i < handles.Count - 1; i++)
-                    Require(Describe(Read(handles[i])) == Describe(acls[i]),
+                    Require(Describe(ReadValidated(handles[i])) == Describe(acls[i]),
                         "A parent changed during verification.");
             }
             catch

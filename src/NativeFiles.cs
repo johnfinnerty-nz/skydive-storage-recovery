@@ -18,7 +18,7 @@ internal static class NativeFiles
         const uint readControl = 0x20000, writeDac = 0x40000, readAttributes = 0x80;
         const uint directory = 0x02000000, noFollow = 0x00200000;
         Recovery.CheckPath(path);
-        string fullPath = @"\\?\" + Path.GetFullPath(path);
+        string fullPath = LocalPath(path);
         var handle = CreateFileW(fullPath, readControl | readAttributes | (editAccess ? writeDac : 0u),
             editAccess ? FileShare.Read : FileShare.ReadWrite, IntPtr.Zero, FileMode.Open,
             directory | noFollow, IntPtr.Zero);
@@ -65,8 +65,7 @@ internal static class NativeFiles
     internal static void Replace(string staged, string destination)
     {
         // Require a same-volume rename. Never fall back to copying across volumes.
-        if (!ValidPath(staged) || !ValidPath(destination) ||
-            !MoveFileExW(staged, destination, MoveFileReplaceExisting | MoveFileWriteThrough))
+        if (!MoveFileExW(LocalPath(staged), LocalPath(destination), MoveFileReplaceExisting | MoveFileWriteThrough))
         {
             throw new IOException($"Could not replace the file (Windows error {Marshal.GetLastWin32Error()}).");
         }
@@ -74,15 +73,19 @@ internal static class NativeFiles
 
     internal static void LinkForTest(string alias, string file)
     {
-        if (!ValidPath(alias) || !ValidPath(file) ||
-            !CreateHardLinkW(alias, file, IntPtr.Zero))
+        if (!CreateHardLinkW(LocalPath(alias), LocalPath(file), IntPtr.Zero))
         {
             throw new IOException("Could not create the test link.");
         }
     }
 
-    private static bool ValidPath(string path) =>
-        !string.IsNullOrEmpty(path) && !path.Contains('\0');
+    // Normalise ordinary absolute drive paths before opting into extended Win32 lengths.
+    internal static string LocalPath(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || Path.GetPathRoot(path)?.Length != 3 || path.Contains('\0'))
+            throw new IOException("Expected an absolute local drive path.");
+        return @"\\?\" + Path.GetFullPath(path);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ByHandleFileInformation

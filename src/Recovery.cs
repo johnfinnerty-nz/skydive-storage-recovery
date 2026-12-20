@@ -56,7 +56,9 @@ internal static class Recovery
             rules.Any(rule => system.Equals(rule.IdentityReference)) &&
             rules.All(rule => !rule.IsInherited && rule.AccessControlType == AccessControlType.Allow &&
                               rule.FileSystemRights == FileSystemRights.FullControl &&
-                              rule.PropagationFlags == PropagationFlags.None),
+                              rule.PropagationFlags == PropagationFlags.None &&
+                              (acl is not DirectorySecurity ||
+                               rule.InheritanceFlags == (InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit))),
             "The owner or permissions differ from the expected private Skydive storage layout.");
     }
 

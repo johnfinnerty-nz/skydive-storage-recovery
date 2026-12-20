@@ -18,8 +18,8 @@ internal static class SetupRecovery
 
     private static DirectorySecurity CheckDirectory(string path, SecurityIdentifier me)
     {
-        Recovery.CheckPath(path);
-        var acl = new DirectoryInfo(path).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+        using var handle = NativeFiles.HoldDirectory(path, false);
+        var acl = InheritedSetup.ReadValidated(handle);
         Require(me.Equals(acl.GetOwner(typeof(SecurityIdentifier))), "Unexpected directory owner. No setup repair.");
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
             Require(rule.AccessControlType == AccessControlType.Allow,

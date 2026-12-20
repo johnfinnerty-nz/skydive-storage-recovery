@@ -24,7 +24,12 @@ internal static class StoreCheck
             var file = new Uri(Path.GetFullPath(path));
             if (!file.IsFile || file.IsUnc)
                 throw InvalidStore();
-            string uri = file.AbsoluteUri + "?mode=ro&immutable=1";
+            // On Windows both the long-path VFS and extended path syntax are needed.
+            // Escape the question mark in the path prefix so SQLite sees only one query.
+            string uri = file.LocalPath.Length < 260
+                ? file.AbsoluteUri + "?mode=ro&immutable=1"
+                : "file:" + Uri.EscapeDataString(NativeFiles.LocalPath(file.LocalPath))
+                    + "?mode=ro&immutable=1&vfs=win32-longpath";
             if (sqlite3_open_v2(uri, out db, OpenReadOnly | OpenUri, 0) != 0)
                 throw InvalidStore();
 

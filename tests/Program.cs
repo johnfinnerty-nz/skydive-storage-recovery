@@ -47,6 +47,7 @@ internal static partial class Tests
         TestReportedCases(false);
         TestSetupCases();
         TestMissingStore();
+        ReleaseChecks();
         Test("discovery accepts only one unambiguous profile", 1, f =>
         {
             var profile = Path.Combine(f.Backups, "com.openai.skydive." + new string('a', 64));

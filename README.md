@@ -101,6 +101,8 @@ If interrupted, preserve the original folder and the entire backup folder. An un
 ## Scope and safeguards
 
 - Targets one standard profile under `%USERPROFILE%\.codex\skydive\tasks`, with the observed version 4 storage schema. Requires local fixed NTFS storage, matching volumes, ordinary paths and protected user/SYSTEM permissions. Redirected paths and unsupported layouts are refused.
+- Both setup commands check the underlying Windows access entries before acting on an account directory. They refuse unsupported policy entries. A private directory must pass its owner and SYSTEM access rules on to child folders and files.
+- For a long backup path the integrity check uses the Windows SQLite long-path provider. If that provider is unavailable or the backup cannot be verified, repair stops before the original is replaced.
 - Checks file identity, permissions and hard-link counts. Copies the closed primary file twice into a private directory with separate file IDs. Compares SHA-256 digests and runs SQLite integrity, foreign key and schema checks on the isolated backup using Windows SQLite.
 - Rechecks all three files with exclusive handles immediately before replacement. Uses one same-volume Windows rename with replacement and write-through. Checks the new file and backup again. There is a small interval between releasing the file handles and the rename. This is why all writers must stay closed.
 - Does not interpret task contents or decrypt any data. Free space for two full copies is needed. No third-party NuGet packages are required.
