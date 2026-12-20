@@ -2,6 +2,8 @@
 
 **Experimental prerelease · Windows x64 · Source only**
 
+The [offline Windows 10 results](EVIDENCE.md#windows-10-offline-test) cover the recovery tool and permissions only. All 117 tests passed. The live Skydive tests were on Windows 11.
+
 Start with `--check`. If your history disappeared, preserve the files and check the active profile before trying a repair. The setup commands cannot recover lost tasks.
 
 Diagnose **“Couldn’t load saved tasks”** in Skydive on Windows. The read-only check looks for unusual folder permissions, incomplete setup, redirected folders and extra NTFS hard links. [The #69355 test and related reports](RELATED-ISSUES.md) explain which symptoms were reproduced.

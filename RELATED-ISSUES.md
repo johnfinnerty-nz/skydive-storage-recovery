@@ -2,6 +2,8 @@
 
 ## What worked in the #69355 experiment
 
+The live app observations in this section are from Windows 11. The [separate Windows 10 test](EVIDENCE.md#windows-10-offline-test) covered only the recovery tool and file permissions in an offline VM.
+
 The [original report](https://github.com/openai/codex/issues/69355) describes Windows 10 build 19045, app 26.1215.4371.0, an account directory, canvas metadata, no `primary.sqlite3`, and two extra identities with inheritable Full Control. The author also reported a missing Send button and an unresponsive Enter key.
 
 The local comparison used Windows 11 x64, app 26.1215.5372.0, NTFS and disposable task folders. It reproduced one plausible failure mode, not the exact installation or all reports on the issue.

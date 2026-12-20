@@ -1,6 +1,26 @@
 # Evidence and limits
 
-## Incomplete setup and folder permissions
+## Windows 10 offline test
+
+**Only the recovery tool and Windows file permissions were tested on Windows 10.** The VM stayed offline. Neither ChatGPT nor Skydive was installed or run. This test did not reproduce the Skydive error, verify its Send button or establish a fix for every report in [#69355](https://github.com/openai/codex/issues/69355).
+
+The test used the [experimental prerelease](https://github.com/johnfinnerty-nz/skydive-storage-recovery/releases/tag/v0.3.0-experimental.1) at commit `a3d7d5b` under a standard local user on Windows 10 Enterprise Evaluation 22H2 x64 (build 19045.2006). The filesystem was NTFS, with Windows SQLite 3.29.0 and the self-contained .NET 8.0.30 runtime.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Full release suite | 117 passed, 0 failed | Disposable files and permission tests |
+| Focused `--69355` suite | 34 passed, 0 failed | Subset of the 117 tests |
+| Separate two-account comparison | 9 checks passed | Additional local harness using the same verified recovery DLL |
+
+The guest verified the release kit against its SHA-256 manifest. In the separate comparison, two local VM accounts inherited Full Control on an empty account folder within a disposable profile. The test created a canvas marker and left the task database absent.
+
+1. The read-only check reported incomplete storage.
+2. The opt-in `--protect-empty` command restricted access to the owner and SYSTEM on that same folder. The account-folder warning cleared. Parent permissions and the canvas marker stayed unchanged.
+3. The permission backup matched the original. A second run left one backup. The folder remained empty throughout.
+
+This verifies the permission change on an empty folder. Database creation and recovery of lost history were outside the Windows 10 test. The [live app comparison](RELATED-ISSUES.md#what-worked-in-the-69355-experiment) and the Google Drive observations below were on Windows 11.
+
+## Windows 11 incomplete setup and folder permissions
 
 Tests used the installed Windows app (26.1215.5372.0), an empty disposable account folder and a blank canvas marker on local NTFS. The real task tree was kept outside the test. The test rules were applied to a synthetic identity on a temporary Skydive folder and inherited by the empty account directory. No work account was added. No profile or `.codex` permissions were changed.
 
@@ -16,7 +36,7 @@ These results concern the tested account-folder layouts. They do not reproduce a
 
 The local test suite separates command diagnostics (`--cases`) from setup recovery and rollback (`--setup`). The suite creates temporary NTFS directories and synthetic database files. It does not launch the installed app.
 
-## Windows application test
+## Windows 11 application test
 
 The observed build was Microsoft Store OpenAI.Codex 26.1215.5372.0 on Windows 11 x64, local NTFS. Two independent histories were used under the same Windows profile. One had previously failed to reopen. The other had reopened successfully. File-sync applications were closed for the controlled comparison.
 
@@ -32,7 +52,7 @@ An end-to-end test with the recovery executable detected a deliberately linked c
 
 ## Live Google Drive test
 
-With Google Drive for desktop 135.0.1.0 initially closed, a local observer counted NTFS file names before, during and after sync. Three synthetic SQLite databases were copied to an existing synced folder. Three byte-identical controls stayed outside sync. Skydive remained open throughout this experiment.
+On Windows 11, with Google Drive for desktop 135.0.1.0 initially closed, a local observer counted NTFS file names before, during and after sync. Three synthetic SQLite databases were copied to an existing synced folder. Three byte-identical controls stayed outside sync. Skydive remained open throughout this experiment.
 
 | Files observed | Before staging | During sync | After quitting Drive |
 | --- | ---: | ---: | ---: |
