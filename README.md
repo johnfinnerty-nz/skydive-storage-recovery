@@ -1,6 +1,6 @@
 # Skydive storage recovery for Windows
 
-A local tool for one cause of **“Couldn’t load saved tasks”** in Skydive. It checks for extra NTFS hard links and can give a closed task database its own independent, byte-identical file. It preserves a separate verified backup.
+Diagnose **“Couldn’t load saved tasks”** in Skydive on Windows. The read-only check looks for unusual folder permissions, incomplete setup, redirected folders and extra NTFS hard links. Optional repair is limited to a closed database with extra hard links. It creates a separate verified backup.
 
 Independent community project. It does not modify Skydive, change safety settings, edit tasks, stop processes or send telemetry. It cannot fix every error with this message.
 
@@ -14,10 +14,23 @@ dotnet run --project src -c Release -- --check
 
 | Result | Next step |
 | --- | --- |
-| One link per file | Leave the history in place. This tool has no repair to make. |
+| No warnings and one link per file | Leave the history in place. The checked conditions do not explain the error. |
+| Extra Delete Child or Full Control grant | Note the folder and whether the rule is explicit or inherited. Ask an administrator to review the rule if the problem persists. Avoid resetting permissions. |
+| Missing setup folder or missing primary database | Confirm the active Windows profile and check whether setup has completed. Do not create an empty database or discard existing files. |
+| Redirected path or a nondefault `CODEX_HOME` | Verify which folder the desktop app actually uses. The tool will not repair an alternate location. |
 | Extra links | Quit file sync, let it finish shutting down, and check again. If the counts fall to one, try Retry in Skydive. |
 | Extra link on a SQLite companion | Quit Skydive cleanly, keep all files together and check again. Never remove WAL, SHM or journal files to force a repair. |
-| Missing, ambiguous, redirected or inaccessible storage | Stop and investigate the specific installation. |
+| Multiple profiles, unreadable permissions or an unexpected layout | The check is incomplete. Do not select a database by guesswork. |
+
+### How to interpret the additional checks
+
+The checker walks from the Windows profile through the default task account directory. It reports fixed folder labels and counts. It does not print personal paths, account names or security identifiers.
+
+- [#69243](https://github.com/openai/codex/issues/69243) describes Modify plus Delete Child. A standalone Delete Child grant is labelled separately. The checker stops at a junction or other reparse point without following the redirected folder.
+- [#69306](https://github.com/openai/codex/issues/69306) describes additional Full Control inherited from a profile directory. The tool reports the permission pattern without inferring whether an identity is a work account.
+- [#69355](https://github.com/openai/codex/issues/69355) describes canvas metadata present without `primary.sqlite3`. The checker looks for that combination, a zero-byte database and leftover companion files. These observations cannot establish why initialisation stopped.
+
+Permission checks look for Allow rules applying to the directory itself. They ignore inherit-only rules and grants for the current user, SYSTEM and built-in Administrators. They report the strongest matching entry per additional identity per folder. They do not calculate effective access, resolve group memberships or identify a definitive Skydive policy violation. **No mode edits existing permissions, follows a custom home or creates a missing task database.**
 
 A hard link is another name for the same underlying file. The link count alone cannot identify who created it. If you don't recognise why there is another name, leave the file alone. Separating an intentional link means the other name will no longer follow new writes. **Other names may still expose the old private history.**
 
@@ -53,7 +66,7 @@ If interrupted, preserve the original folder and the entire backup folder. An un
 - Checks file identity, permissions and hard-link counts. Copies the closed primary file twice into a private directory with separate file IDs. Compares SHA-256 digests and runs SQLite integrity, foreign key and schema checks on the isolated backup using Windows SQLite.
 - Rechecks all three files with exclusive handles immediately before replacement. Uses one same-volume Windows rename with replacement and write-through. Checks the new file and backup again. There is a small interval between releasing the file handles and the rename. This is why all writers must stay closed.
 - Does not interpret task contents or decrypt any data. Free space for two full copies is needed. No third-party NuGet packages are required.
-- Exit codes are 0 for a single link or verified repair, 1 for extra links or a wait that ended without a stable result, and 2 for refusal or an incomplete check. With no arguments in an interactive console, repair requires typing `REPAIR`.
+- For `--check`, exit 0 means no reported findings, 1 means review the findings and 2 means incomplete. For `--wait`, 0 means stable single links and 1 means no stable result. For `--repair`, 0 means no repair needed or a verified repair. Refusals return 2. With no arguments in an interactive console, repair requires typing `REPAIR`.
 
 ## Reproduce and test
 

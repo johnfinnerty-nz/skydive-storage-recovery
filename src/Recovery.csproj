@@ -10,8 +10,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <DebugType>embedded</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
-    <Version>0.1.0</Version>
-    <Description>Offline single-link recovery for Skydive task storage on Windows</Description>
+    <Version>0.2.0</Version>
+    <Description>Read-only Skydive storage diagnostics and offline hard-link recovery for Windows</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Tests" />

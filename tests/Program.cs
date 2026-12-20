@@ -5,7 +5,7 @@ using System.Security.Principal;
 namespace SkydiveRecovery;
 
 // All tests operate on fresh synthetic files. A real Skydive installation is unnecessary.
-internal static class Tests
+internal static partial class Tests
 {
     private static int failed;
     private static int passed;
@@ -18,6 +18,8 @@ internal static class Tests
         if (args.Length != 0) return failed == 0 ? 0 : 1;
 
         TestLinkWatch();
+        TestPermissions();
+        TestStorageReview();
         Test("discovery accepts only one unambiguous profile", 1, f =>
         {
             var profile = Path.Combine(f.Backups, "com.openai.skydive." + new string('a', 64));

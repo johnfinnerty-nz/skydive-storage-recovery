@@ -7,7 +7,6 @@ namespace SkydiveRecovery;
 internal static class Program
 {
     private const string BackupFolder = "Skydive-Recovery";
-    private const string PackagePrefix = "com.openai.skydive.";
 
     private static int Main(string[] args)
     {
@@ -45,7 +44,7 @@ internal static class Program
         Console.WriteLine("Skydive storage recovery for Windows  |  Independent local utility");
         if (args is ["--help"])
         {
-            Console.WriteLine("--check   Read link counts for the database and SQLite companion files.");
+            Console.WriteLine("--check   Inspect storage layout, folder permissions and SQLite file links. Read only.");
             Console.WriteLine("--wait    Watch for three stable single-link checks over about 30 seconds. Read only.");
             Console.WriteLine("--repair  Back up a closed, multiply linked store and give the main file its own copy.");
             Console.WriteLine("Close Skydive and all sync software first. Run as the ordinary Windows account.");
@@ -56,7 +55,14 @@ internal static class Program
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!Path.IsPathFullyQualified(home)) throw new StopCheck("Cannot identify the user profile.");
         string tasks = Path.Combine(home, ".codex", "skydive", "tasks");
-        string store = Discover(tasks);
+        var review = StorageReview.Scan(home, Environment.GetEnvironmentVariable("CODEX_HOME"));
+        foreach (string line in review.Messages) Console.WriteLine(line);
+        if (review.Store == null)
+        {
+            Console.WriteLine("Check incomplete. No database was created or changed.");
+            return 2;
+        }
+        string store = review.Store;
         string db = Path.Combine(store, "primary.sqlite3");
         var original = LinkWatch.Inspect(db);
         uint links = original.Links;
@@ -67,13 +73,15 @@ internal static class Program
             Console.WriteLine($"  {companion.Name}   links = {companion.Links}");
             companionLinked |= companion.Links > 1;
         }
+        if (review.Incomplete || (review.CustomHome && (args is ["--repair"] or ["--wait"] || interactive)))
+            throw new StopCheck("Cannot safely select and verify storage. No changes made.");
         if (args is ["--wait"])
         {
             Console.WriteLine("Checking every half second for up to 30 seconds. No files will be changed.");
             var observed = Watch(store, tasks, 60, original);
             if (observed == WaitResult.Clear)
             {
-                Console.WriteLine("Three stable checks. Try Retry in Skydive. No changes made.");
+                Console.WriteLine("Three stable link checks. Try Retry in Skydive. No changes made.");
                 return 0;
             }
             Console.WriteLine("Links persisted or changed. Check again with sync off. No changes made.");
@@ -88,7 +96,7 @@ internal static class Program
         if (links == 1)
         {
             Console.WriteLine("No extra database link detected. No changes made.");
-            return 0;
+            return review.HasWarnings && args is not ["--repair"] ? 1 : 0;
         }
         if (links < 1) throw new StopCheck("Cannot verify the file link count.");
         Console.WriteLine("An extra file name can prevent Skydive from loading saved tasks.");
@@ -171,32 +179,7 @@ internal static class Program
         }
     }
 
-    internal static string Discover(string root)
-    {
-        if (!Directory.Exists(root)) throw new StopCheck("No Skydive storage found in the default profile.");
-        Recovery.CheckPath(root);
-        var stores = new List<string>();
-        foreach (string profile in Directory.EnumerateDirectories(root))
-        {
-            string name = Path.GetFileName(profile);
-            if (!name.StartsWith(PackagePrefix, StringComparison.Ordinal)) continue;
-            if (!IsId(name[PackagePrefix.Length..])) throw new StopCheck("Unexpected profile layout.");
-            Recovery.CheckPath(profile);
-            foreach (string directory in Directory.EnumerateDirectories(profile))
-            {
-                string child = Path.GetFileName(directory);
-                if (child == "Canvases") continue;
-                if (!IsId(child)) throw new StopCheck("Unexpected task storage layout.");
-                Recovery.CheckPath(directory);
-                stores.Add(directory);
-            }
-        }
-        if (stores.Count != 1 || !File.Exists(Path.Combine(stores[0], "primary.sqlite3")))
-            throw new StopCheck("Expected exactly one populated Skydive storage folder. No changes made.");
-        return stores[0];
-    }
-
-    private static bool IsId(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
+    internal static string Discover(string root) => StorageReview.Locate(root);
 
     private static void CheckIdle()
     {
