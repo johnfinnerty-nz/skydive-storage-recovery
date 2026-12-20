@@ -37,15 +37,16 @@ internal static class Program
 
     private static int Start(string[] args, bool interactive)
     {
-        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--repair" or "--help")))
+        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--wait" or "--repair" or "--help")))
         {
-            Console.Error.WriteLine("Use --check, --repair or --help.");
+            Console.Error.WriteLine("Use --check, --wait, --repair or --help.");
             return 2;
         }
         Console.WriteLine("Skydive storage recovery for Windows  |  Independent local utility");
         if (args is ["--help"])
         {
             Console.WriteLine("--check   Read link counts for the database and SQLite companion files.");
+            Console.WriteLine("--wait    Watch for three stable single-link checks over about 30 seconds. Read only.");
             Console.WriteLine("--repair  Back up a closed, multiply linked store and give the main file its own copy.");
             Console.WriteLine("Close Skydive and all sync software first. Run as the ordinary Windows account.");
             return 0;
@@ -54,15 +55,29 @@ internal static class Program
             throw new StopCheck("This utility requires 64-bit Windows.");
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!Path.IsPathFullyQualified(home)) throw new StopCheck("Cannot identify the user profile.");
-        string store = Discover(Path.Combine(home, ".codex", "skydive", "tasks"));
+        string tasks = Path.Combine(home, ".codex", "skydive", "tasks");
+        string store = Discover(tasks);
         string db = Path.Combine(store, "primary.sqlite3");
-        uint links = CountLinks(db);
+        var original = LinkWatch.Inspect(db);
+        uint links = original.Links;
         Console.WriteLine($"Task database link count = {links}");
         bool companionLinked = false;
         foreach (var companion in CompanionLinks(store))
         {
             Console.WriteLine($"  {companion.Name}   links = {companion.Links}");
             companionLinked |= companion.Links > 1;
+        }
+        if (args is ["--wait"])
+        {
+            Console.WriteLine("Checking every half second for up to 30 seconds. No files will be changed.");
+            var observed = Watch(store, tasks, 60, original);
+            if (observed == WaitResult.Clear)
+            {
+                Console.WriteLine("Three stable checks. Try Retry in Skydive. No changes made.");
+                return 0;
+            }
+            Console.WriteLine("Links persisted or changed. Check again with sync off. No changes made.");
+            return 1;
         }
         if (companionLinked)
         {
@@ -89,6 +104,16 @@ internal static class Program
         }
         if (!requested) return 1;
         CheckIdle();
+        Console.WriteLine("Waiting three seconds for temporary links to clear before making a backup.");
+        switch (Watch(store, tasks, 6, original))
+        {
+            case WaitResult.Clear:
+                Console.WriteLine("Temporary link cleared. Try reopening Skydive. No changes made.");
+                return 0;
+            case WaitResult.Unstable:
+                throw new StopCheck("The file links are changing. Check again when sync is idle. No changes made.");
+        }
+        CheckIdle();
         using var user = WindowsIdentity.GetCurrent();
         if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
             throw new StopCheck("Use a normal, non-elevated Windows session.");
@@ -102,7 +127,8 @@ internal static class Program
         try
         {
             outcome = Recovery.Run(store, root.FullName, true, CheckIdle,
-                verifiedBackup: id => Console.WriteLine($"Verified backup folder = {id}"));
+                verifiedBackup: id => Console.WriteLine($"Verified backup folder = {id}"),
+                expectedPrimary: original);
         }
         catch (StopCheck) { throw; }
         catch (Exception ex)
@@ -123,11 +149,16 @@ internal static class Program
         return 0;
     }
 
-    private static uint CountLinks(string path)
+    private static WaitResult Watch(string store, string tasks, int retries, (ulong, uint, uint) original)
     {
-        Recovery.CheckPath(path);
-        using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return NativeFiles.Inspect(file).Links;
+        try
+        {
+            return LinkWatch.Wait(store, retries, () => Thread.Sleep(500), () => Discover(tasks), original);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StopCheck)
+        {
+            throw new StopCheck("The store changed or became unavailable. Check again. No changes made.");
+        }
     }
 
     internal static IEnumerable<(string Name, uint Links)> CompanionLinks(string store)
@@ -136,7 +167,7 @@ internal static class Program
         {
             var name = Path.GetFileName(path).ToLowerInvariant();
             if (name is "primary.sqlite3-wal" or "primary.sqlite3-shm" or "primary.sqlite3-journal")
-                yield return (name, CountLinks(path));
+                yield return (name, LinkWatch.Inspect(path).Links);
         }
     }
 

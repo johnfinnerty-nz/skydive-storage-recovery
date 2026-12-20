@@ -17,6 +17,7 @@ internal static class Tests
             Reproduce(f, args.Length != 0));
         if (args.Length != 0) return failed == 0 ? 0 : 1;
 
+        TestLinkWatch();
         Test("discovery accepts only one unambiguous profile", 1, f =>
         {
             var profile = Path.Combine(f.Backups, "com.openai.skydive." + new string('a', 64));
@@ -183,6 +184,172 @@ internal static class Tests
         });
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
+    }
+
+    private static void TestLinkWatch()
+    {
+        // Each pause advances the synthetic file state before the next sample.
+        static void Expect(Fixture f, int retries, WaitResult expected, int expectedPauses,
+            Action<int>? advance = null)
+        {
+            var store = Path.GetDirectoryName(f.Db)!;
+            var before = Inspect(f.Db);
+            byte[] bytes = File.ReadAllBytes(f.Db);
+            int pauses = 0;
+            var result = LinkWatch.Wait(store, retries, () =>
+            {
+                Check(++pauses <= retries);
+                advance?.Invoke(pauses);
+            }, () => store);
+            Check(result == expected && pauses == expectedPauses);
+            var after = Inspect(f.Db);
+            Check(before.Volume == after.Volume && before.FileId == after.FileId);
+            Check(bytes.SequenceEqual(File.ReadAllBytes(f.Db)));
+            Check(!Directory.EnumerateFileSystemEntries(f.Backups).Any());
+        }
+
+        Test("wait requires three clear samples", 1, f =>
+        {
+            Expect(f, 5, WaitResult.Clear, 2);
+        });
+        Test("wait rejects a final pair of clear samples", 2, f =>
+        {
+            Expect(f, 2, WaitResult.Unstable, 2, n =>
+            {
+                if (n == 1) File.Delete(f.Alias);
+            });
+        });
+        Test("wait for a temporary main link to clear", 2, f =>
+        {
+            Expect(f, 4, WaitResult.Clear, 3, n =>
+            {
+                if (n == 1) File.Delete(f.Alias);
+            });
+            Check(Inspect(f.Db).Links == 1);
+        });
+        Test("wait restarts the clear streak after a link returns", 2, f =>
+        {
+            Expect(f, 6, WaitResult.Clear, 6, n =>
+            {
+                if (n is 1 or 4) File.Delete(f.Alias);
+                if (n == 3) NativeFiles.LinkForTest(f.Alias, f.Db);
+            });
+        });
+        Test("wait never calls a fluctuating link persistent", 2, f =>
+        {
+            Expect(f, 4, WaitResult.Unstable, 4, n =>
+            {
+                if (n == 1) File.Delete(f.Alias);
+                if (n == 2) NativeFiles.LinkForTest(f.Alias, f.Db);
+            });
+        });
+        Test("wait times out with an unchanged extra main link", 2, f =>
+        {
+            Expect(f, 4, WaitResult.Persistent, 4);
+            Check(Inspect(f.Alias) == Inspect(f.Db) && Inspect(f.Db).Links == 2);
+        });
+        Test("wait notices a companion appearing and disappearing", 1, f =>
+        {
+            string path = f.Db + "-wal";
+            Expect(f, 5, WaitResult.Clear, 4, n =>
+            {
+                if (n == 1) File.WriteAllText(path, "pending");
+                if (n == 2) File.Delete(path);
+            });
+        });
+        Test("wait tracks a companion with a temporary extra link", 1, f =>
+        {
+            string path = f.Db + "-shm";
+            File.WriteAllText(path, "pending");
+            NativeFiles.LinkForTest(f.Alias, path);
+            Expect(f, 3, WaitResult.Unstable, 3);
+            Expect(f, 3, WaitResult.Clear, 3, n =>
+            {
+                if (n == 1) File.Delete(f.Alias);
+            });
+            Check(File.ReadAllText(path) == "pending" && Inspect(path).Links == 1);
+        });
+        Test("wait notices a replaced companion despite equal link counts", 2, f =>
+        {
+            string path = f.Db + "-journal";
+            File.WriteAllText(path, "pending");
+            Expect(f, 3, WaitResult.Unstable, 3, n =>
+            {
+                if (n != 1) return;
+                // Keep the previous file to prevent reuse of its NTFS file ID.
+                File.Move(path, path + ".previous");
+                File.Copy(path + ".previous", path);
+            });
+        });
+        Test("wait refuses a different database with equal bytes", 1, f =>
+        {
+            string store = Path.GetDirectoryName(f.Db)!;
+            string prior = Path.Combine(f.Backups, "prior");
+            bool changed = false;
+            try
+            {
+                LinkWatch.Wait(store, 3, () =>
+                {
+                    Check(!changed);
+                    File.Move(f.Db, prior);
+                    File.Copy(prior, f.Db);
+                    changed = true;
+                }, () => store);
+                Check(false);
+            }
+            catch (IOException) when (changed) { }
+            Check(Inspect(f.Db).FileId != Inspect(prior).FileId);
+        });
+        Test("wait refuses a different discovered directory", 1, f =>
+        {
+            string store = Path.GetDirectoryName(f.Db)!;
+            File.Copy(f.Db, Path.Combine(f.Backups, "primary.sqlite3"));
+            bool changed = false;
+            try
+            {
+                LinkWatch.Wait(store, 3, () => changed = true,
+                    () => changed ? f.Backups : store);
+                Check(false);
+            }
+            catch (IOException) when (changed) { }
+            Check(Directory.EnumerateFileSystemEntries(f.Backups).Count() == 1);
+        });
+        Test("wait rejects replacement before the first sample", 1, f =>
+        {
+            string store = Path.GetDirectoryName(f.Db)!;
+            var priorId = Inspect(f.Db);
+            string prior = Path.Combine(f.Backups, "prior");
+            File.Move(f.Db, prior);
+            File.Copy(prior, f.Db);
+            try
+            {
+                LinkWatch.Wait(store, 2, () => Check(false), () => store, priorId);
+                Check(false);
+            }
+            catch (IOException) { }
+            Check(Inspect(f.Db).FileId != priorId.FileId);
+        });
+        Test("persistent link passes the same identity into repair", 2, f =>
+        {
+            var folder = Path.GetDirectoryName(f.Db)!;
+            var original = LinkWatch.Inspect(f.Db);
+            byte[] before = File.ReadAllBytes(f.Db);
+            Check(LinkWatch.Wait(folder, 6, () => { }, expected: original) == WaitResult.Persistent);
+            Check(Recovery.Run(folder, f.Backups, true, () => { }, expectedPrimary: original)
+                == Outcome.Repaired);
+            Check(before.SequenceEqual(File.ReadAllBytes(f.Db)) && Inspect(f.Db).Links == 1);
+            Check(LinkWatch.Wait(folder, 2, () => { }) == WaitResult.Clear);
+        });
+        Test("link count changes in the handoff to repair", 2, f =>
+        {
+            var folder = Path.GetDirectoryName(f.Db)!;
+            var original = LinkWatch.Inspect(f.Db);
+            Check(LinkWatch.Wait(folder, 6, () => { }, expected: original) == WaitResult.Persistent);
+            File.Delete(f.Alias);
+            Refuses(() => Recovery.Run(folder, f.Backups, true, () => { }, expectedPrimary: original));
+            Check(Inspect(f.Db).FileId == original.FileId && Inspect(f.Db).Links == 1);
+            Check(!Directory.EnumerateFileSystemEntries(f.Backups).Any());
+        });
     }
 
     private static void Reproduce(Fixture f, bool verbose)

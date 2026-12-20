@@ -118,7 +118,7 @@ internal static class Recovery
     }
 
     internal static Outcome Run(string storeDirectory, string backupRoot, bool repair, Action checkIdle,
-        Action? beforeCommit = null, Action<string>? verifiedBackup = null)
+        Action? beforeCommit = null, Action<string>? verifiedBackup = null, FileKey? expectedPrimary = null)
     {
         bool replaced = false;
         try
@@ -134,6 +134,8 @@ internal static class Recovery
             using (var source = Open(primary))
             {
                 original = NativeFiles.Inspect(source.SafeFileHandle);
+                Require(!expectedPrimary.HasValue || expectedPrimary.Value == original,
+                    "The database changed after observation. No files were replaced.");
                 Require(original.Links > 0, "The file has no stable directory entry.");
                 if (original.Links == 1) return Outcome.SingleLink;
                 if (!repair) return Outcome.MultipleLinks;

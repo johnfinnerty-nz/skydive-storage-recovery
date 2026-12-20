@@ -21,6 +21,16 @@ dotnet run --project src -c Release -- --check
 
 A hard link is another name for the same underlying file. The link count alone cannot identify who created it. If you don't recognise why there is another name, leave the file alone. Separating an intentional link means the other name will no longer follow new writes. **Other names may still expose the old private history.**
 
+## Wait for a temporary sync link
+
+If the app shows the saved-tasks error, quit sync and run the read-only watcher.
+
+```powershell
+dotnet run --project src -c Release -- --wait
+```
+
+It checks the main file and any SQLite companion files every half second for roughly 30 seconds at most. Three consecutive samples with the same files and one link apiece mean you can try **Retry** in Skydive. A change to the main file's identity or the selected store stops the check. The watcher never replaces a file or starts Skydive. A clear result describes the files at that moment and cannot guarantee that the app will load.
+
 ## Optional offline repair
 
 Only use this when the main database still has multiple links, you understand their origin, and you want an independent copy at the original path. Keep your own backup. Quit Skydive and all sync and backup clients first. Leave them closed throughout the operation. Use your normal account without elevation.
@@ -29,7 +39,7 @@ Only use this when the main database still has multiple links, you understand th
 dotnet run --project src -c Release -- --repair
 ```
 
-The tool checks for running Skydive, Google Drive for desktop, OneDrive and Dropbox. It cannot detect every writer. It refuses to repair if any other entry remains in the database folder, including an empty SQLite companion file. The single-link case is a no-op.
+The tool checks for running Skydive, Google Drive for desktop, OneDrive and Dropbox. It cannot detect every writer. It refuses to repair if any other entry remains in the database folder, including an empty SQLite companion file. The single-link case is a no-op. A requested repair waits up to three seconds for temporary links to clear. If the links clear, no backup or replacement is needed. If they fluctuate without settling, the tool stops. Only a persistent extra link on the same main file can proceed to offline repair.
 
 On success the tool prints a backup folder ID. The backup is under `%LOCALAPPDATA%\Skydive-Recovery\<id>\primary.sqlite3`. A `verified.ok` file in that folder indicates the replacement and backup passed verification at the time of repair. Keep this folder private. Open Skydive with sync off and confirm your history loads. This is a point-in-time recovery. If sync makes new hard links later the symptom can return.
 
@@ -41,7 +51,7 @@ If interrupted, preserve the original folder and the entire backup folder. An un
 - Checks file identity, permissions and hard-link counts. Copies the closed primary file twice into a private directory with separate file IDs. Compares SHA-256 digests and runs SQLite integrity, foreign key and schema checks on the isolated backup using Windows SQLite.
 - Rechecks all three files with exclusive handles immediately before replacement. Uses one same-volume Windows rename with replacement and write-through. Checks the new file and backup again. There is a small interval between releasing the file handles and the rename. This is why all writers must stay closed.
 - Does not interpret task contents or decrypt any data. Free space for two full copies is needed. No third-party NuGet packages are required.
-- Exit codes are 0 for a single link or verified repair, 1 for extra links found without repair, and 2 for refusal or an incomplete check. With no arguments in an interactive console, repair requires typing `REPAIR`.
+- Exit codes are 0 for a single link or verified repair, 1 for extra links or a wait that ended without a stable result, and 2 for refusal or an incomplete check. With no arguments in an interactive console, repair requires typing `REPAIR`.
 
 ## Reproduce and test
 
