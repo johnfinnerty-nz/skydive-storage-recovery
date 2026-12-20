@@ -5,20 +5,20 @@ namespace SkydiveRecovery;
 
 internal static class PermissionReview
 {
-    private enum Pattern { DeleteChild, ModifyAndDeleteChild, FullControl }
+    private enum Pattern { AccountModify, DeleteChild, ModifyAndDeleteChild, FullControl }
     [Flags] private enum Origin { Explicit = 1, Inherited = 2 }
 
-    internal static string[] Inspect(string directory)
+    internal static string[] Inspect(string directory, bool accountFolder = false)
     {
         Recovery.CheckPath(directory);
         using var identity = WindowsIdentity.GetCurrent();
         var current = identity.User ?? throw new IOException("Cannot identify the current Windows user.");
         var acl = new DirectoryInfo(directory).GetAccessControl(AccessControlSections.Access);
-        return Evaluate(acl, current);
+        return Evaluate(acl, current, accountFolder);
     }
 
     // Report individual Allow patterns. Effective access also depends on group membership and Deny rules.
-    internal static string[] Evaluate(DirectorySecurity acl, SecurityIdentifier current)
+    internal static string[] Evaluate(DirectorySecurity acl, SecurityIdentifier current, bool accountFolder = false)
     {
         var findings = new Dictionary<SecurityIdentifier, (Pattern Kind, Origin Source)>();
         foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
@@ -31,11 +31,13 @@ internal static class PermissionReview
                 sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)) continue;
 
             var rights = rule.FileSystemRights;
-            if ((rights & FileSystemRights.DeleteSubdirectoriesAndFiles) == 0) continue;
+            bool modify = (rights & FileSystemRights.Modify) == FileSystemRights.Modify;
+            bool deleteChild = (rights & FileSystemRights.DeleteSubdirectoriesAndFiles) != 0;
+            if (!deleteChild && !(accountFolder && modify)) continue;
             var kind = (rights & FileSystemRights.FullControl) == FileSystemRights.FullControl
                 ? Pattern.FullControl
-                : (rights & FileSystemRights.Modify) == FileSystemRights.Modify
-                    ? Pattern.ModifyAndDeleteChild : Pattern.DeleteChild;
+                : !deleteChild ? Pattern.AccountModify
+                : modify ? Pattern.ModifyAndDeleteChild : Pattern.DeleteChild;
             var source = rule.IsInherited ? Origin.Inherited : Origin.Explicit;
 
             // Full Control already includes Delete Child. Count each identity once per directory.
@@ -64,6 +66,7 @@ internal static class PermissionReview
         {
             Pattern.FullControl => "Full Control (#69306 pattern)",
             Pattern.ModifyAndDeleteChild => "Modify plus Delete Child (#69243 pattern)",
+            Pattern.AccountModify => "Modify on the account folder (local test observation)",
             _ => "Delete Child (one right discussed in #69243)"
         };
         string who = count == 1 ? "1 additional identity" : $"{count} additional identities";

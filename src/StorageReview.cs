@@ -5,7 +5,7 @@ internal sealed class StorageReview
 {
     private const string Prefix = "com.openai.skydive.";
     private readonly List<string> messages = new();
-    private readonly Func<string, string[]>? permissions;
+    private readonly Func<string, bool, string[]>? permissions;
     private int checkedFolders;
     private bool permissionWarning;
     private string step = "Windows profile";
@@ -16,12 +16,12 @@ internal sealed class StorageReview
     internal bool CustomHome { get; private set; }
     internal IReadOnlyList<string> Messages => messages;
 
-    private StorageReview(Func<string, string[]>? permissions) => this.permissions = permissions;
+    private StorageReview(Func<string, bool, string[]>? permissions) => this.permissions = permissions;
 
     internal static StorageReview Scan(string home, string? configuredHome,
         Func<string, string[]>? inspect = null)
     {
-        var result = new StorageReview(inspect ?? PermissionReview.Inspect);
+        var result = new StorageReview(inspect == null ? PermissionReview.Inspect : (path, _) => inspect(path));
         string codex = Path.Combine(home, ".codex");
         if (UsesCustomHome(codex, configuredHome))
         {
@@ -42,7 +42,7 @@ internal sealed class StorageReview
         else if (result.checkedFolders > 0)
         {
             string noun = result.checkedFolders == 1 ? "folder" : "folders";
-            result.messages.Add($"No additional Full Control or Delete Child grants found on {result.checkedFolders} inspected {noun}.");
+            result.messages.Add($"No matching permission warnings on {result.checkedFolders} inspected {noun}.");
         }
         return result;
     }
@@ -93,7 +93,7 @@ internal sealed class StorageReview
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private bool DirectoryReady(string path, string label)
+    private bool DirectoryReady(string path, string label, bool accountFolder = false)
     {
         step = label;
         var flags = Attributes(path);
@@ -107,7 +107,7 @@ internal sealed class StorageReview
         if (permissions == null) return true;
         try
         {
-            var findings = permissions(path);
+            var findings = permissions(path, accountFolder);
             checkedFolders++;
             foreach (string notice in findings)
             {
@@ -144,7 +144,7 @@ internal sealed class StorageReview
         }
         string store = stores[0];
         if (!IsId(Path.GetFileName(store))) { Stop("Unexpected account folder layout."); return; }
-        if (!DirectoryReady(store, "account folder")) return;
+        if (!DirectoryReady(store, "account folder", accountFolder: true)) return;
         step = "primary.sqlite3";
         string primary = Path.Combine(store, step);
         var flags = Attributes(primary);

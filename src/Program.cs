@@ -36,9 +36,9 @@ internal static class Program
 
     private static int Start(string[] args, bool interactive)
     {
-        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--wait" or "--repair" or "--help")))
+        if (args.Length > 1 || (args.Length == 1 && args[0] is not ("--check" or "--wait" or "--repair" or "--prepare" or "--help")))
         {
-            Console.Error.WriteLine("Use --check, --wait, --repair or --help.");
+            Console.Error.WriteLine("Use --check, --wait, --repair, --prepare or --help.");
             return 2;
         }
         Console.WriteLine("Skydive storage recovery for Windows  |  Independent local utility");
@@ -47,6 +47,7 @@ internal static class Program
             Console.WriteLine("--check   Inspect storage layout, folder permissions and SQLite file links. Read only.");
             Console.WriteLine("--wait    Watch for three stable single-link checks over about 30 seconds. Read only.");
             Console.WriteLine("--repair  Back up a closed, multiply linked store and give the main file its own copy.");
+            Console.WriteLine("--prepare  Preserve a flagged empty account folder and prepare a private one for startup.");
             Console.WriteLine("Close Skydive and all sync software first. Run as the ordinary Windows account.");
             return 0;
         }
@@ -54,9 +55,38 @@ internal static class Program
             throw new StopCheck("This utility requires 64-bit Windows.");
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!Path.IsPathFullyQualified(home)) throw new StopCheck("Cannot identify the user profile.");
+        return RunForProfile(args, interactive, home, Environment.GetEnvironmentVariable("CODEX_HOME"),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    }
+
+    // The test suite supplies disposable folders here. The CLI always uses the current profile.
+    internal static int RunForProfile(string[] args, bool interactive, string home, string? configuredHome, string local)
+    {
         string tasks = Path.Combine(home, ".codex", "skydive", "tasks");
-        var review = StorageReview.Scan(home, Environment.GetEnvironmentVariable("CODEX_HOME"));
+        var review = StorageReview.Scan(home, configuredHome);
         foreach (string line in review.Messages) Console.WriteLine(line);
+        if (args is ["--prepare"])
+        {
+            if (review.CustomHome || review.Store != null)
+                throw new StopCheck("Setup preparation requires an empty account folder in the default profile.");
+            CheckIdle();
+            using var identity = WindowsIdentity.GetCurrent();
+            if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                throw new StopCheck("Run in a normal Windows session without elevation.");
+            Recovery.CheckPath(local);
+            var backup = new DirectoryInfo(Path.Combine(local, BackupFolder));
+            if (!backup.Exists) backup.Create(PrivateDirectory(identity.User!));
+            try
+            {
+                var result = SetupRecovery.Prepare(home, backup.FullName, CheckIdle);
+                if (result.Changed)
+                    Console.WriteLine($@"Old empty folder preserved in %LOCALAPPDATA%\Skydive-Recovery\{result.BackupId}\original.");
+                else Console.WriteLine("The empty account folder did not need changing.");
+                Console.WriteLine("No database was created. Open Skydive to initialise storage, then run --check.");
+                return 0;
+            }
+            catch (SetupRecovery.Refusal ex) { throw new StopCheck(ex.Message); }
+        }
         if (review.Store == null)
         {
             Console.WriteLine("Check incomplete. No database was created or changed.");
@@ -96,7 +126,7 @@ internal static class Program
         if (links == 1)
         {
             Console.WriteLine("No extra database link detected. No changes made.");
-            return review.HasWarnings && args is not ["--repair"] ? 1 : 0;
+            return ReportRemainingWarnings(review);
         }
         if (links < 1) throw new StopCheck("Cannot verify the file link count.");
         Console.WriteLine("An extra file name can prevent Skydive from loading saved tasks.");
@@ -117,7 +147,7 @@ internal static class Program
         {
             case WaitResult.Clear:
                 Console.WriteLine("Temporary link cleared. Try reopening Skydive. No changes made.");
-                return 0;
+                return ReportRemainingWarnings(review);
             case WaitResult.Unstable:
                 throw new StopCheck("The file links are changing. Check again when sync is idle. No changes made.");
         }
@@ -125,7 +155,6 @@ internal static class Program
         using var user = WindowsIdentity.GetCurrent();
         if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
             throw new StopCheck("Use a normal, non-elevated Windows session.");
-        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (!Path.IsPathFullyQualified(local)) throw new StopCheck("Cannot identify local application data.");
         Recovery.CheckPath(local);
         var root = new DirectoryInfo(Path.Combine(local, BackupFolder));
@@ -150,11 +179,18 @@ internal static class Program
         if (outcome == Outcome.SingleLink)
         {
             Console.WriteLine("The extra link cleared. No repair needed.");
-            return 0;
+            return ReportRemainingWarnings(review);
         }
         if (outcome != Outcome.Repaired) throw new StopCheck("Repair was not completed.");
         Console.WriteLine("Verified independent backup and single-link database. Reopen Skydive with sync off.");
-        return 0;
+        return ReportRemainingWarnings(review);
+    }
+
+    private static int ReportRemainingWarnings(StorageReview review)
+    {
+        if (!review.HasWarnings) return 0;
+        Console.WriteLine("Review findings remain. Hard-link repair cannot resolve these warnings.");
+        return 1;
     }
 
     private static WaitResult Watch(string store, string tasks, int retries, (ulong, uint, uint) original)

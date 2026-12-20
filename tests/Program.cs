@@ -12,7 +12,19 @@ internal static partial class Tests
 
     private static int Main(string[] args)
     {
-        if (args.Length > 0 && args is not ["--repro"]) return 2;
+        if (args.Length > 0 && args is not (["--repro"] or ["--cases"] or ["--setup"])) return 2;
+        if (args is ["--setup"])
+        {
+            TestSetupCases();
+            Console.WriteLine($"{passed} passed, {failed} failed");
+            return failed == 0 ? 0 : 1;
+        }
+        if (args is ["--cases"])
+        {
+            TestReportedCases(true);
+            Console.WriteLine($"{passed} passed, {failed} failed");
+            return failed == 0 ? 0 : 1;
+        }
         Test("temporary hard link and independent repair", 1, f =>
             Reproduce(f, args.Length != 0));
         if (args.Length != 0) return failed == 0 ? 0 : 1;
@@ -20,6 +32,8 @@ internal static partial class Tests
         TestLinkWatch();
         TestPermissions();
         TestStorageReview();
+        TestReportedCases(false);
+        TestSetupCases();
         Test("discovery accepts only one unambiguous profile", 1, f =>
         {
             var profile = Path.Combine(f.Backups, "com.openai.skydive." + new string('a', 64));

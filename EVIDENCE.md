@@ -1,5 +1,21 @@
 # Evidence and limits
 
+## Incomplete setup and folder permissions
+
+Tests used the installed Windows app (26.1215.5372.0), an empty disposable account folder and a blank canvas marker on local NTFS. The real task tree was kept outside the test. The test rules were applied to a synthetic identity on a temporary Skydive folder and inherited by the empty account directory. No work account was added. No profile or `.codex` permissions were changed.
+
+| Report or control | Installed app before intervention | Outcome |
+| --- | --- | --- |
+| [#69243](https://github.com/openai/codex/issues/69243), Modify plus Delete Child | Saved-task error, no primary database | Removing the test grant and pressing Retry succeeded. In a fresh run, preparing just the empty account folder also succeeded with the parent grant left intact. |
+| [#69306](https://github.com/openai/codex/issues/69306), inherited Full Control | Same error, no primary database | Reducing the test rule to Modify still failed. Removing the synthetic grant and pressing Retry succeeded. In a fresh run, preparing only the empty account folder also succeeded. |
+| [#69355](https://github.com/openai/codex/issues/69355), canvas marker without a primary database | Normal startup when there was no additional grant | Skydive created the database itself. Missing files alone did not reproduce the persistent failure. |
+
+The original hard-link repair reported incomplete setup and did not create files in these cases. The experimental `--prepare` command preserved the original empty account directory and installed a new private one. Each test checked the original directory ID, parent permission rules, canvas identity and bytes. A second preparation made no changes. Before launch there was still no primary database. After launch, Skydive displayed the normal prompt and the new empty database passed SQLite checks.
+
+These results concern the tested account-folder layouts. They do not reproduce a registered work identity or an entire Windows profile policy. Replacing an empty directory changes its identity and its access rules together. The experiment cannot say which individual permission matters in every environment. An ancestor warning can remain even when the app successfully initialises a private account folder.
+
+The local test suite separates command diagnostics (`--cases`) from setup recovery and rollback (`--setup`). The suite creates temporary NTFS directories and synthetic database files. It does not launch the installed app.
+
 ## Windows application test
 
 The observed build was Microsoft Store OpenAI.Codex 26.1215.5372.0 on Windows 11 x64, local NTFS. Two independent histories were used under the same Windows profile. One had previously failed to reopen. The other had reopened successfully. File-sync applications were closed for the controlled comparison.

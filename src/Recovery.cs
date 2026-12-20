@@ -60,7 +60,7 @@ internal static class Recovery
             "The owner or permissions differ from the expected private Skydive storage layout.");
     }
 
-    private static DirectorySecurity PrivateDirectory(string path)
+    internal static DirectorySecurity PrivateDirectory(string path)
     {
         CheckPath(path);
         var acl = new DirectoryInfo(path).GetAccessControl(Sections);
